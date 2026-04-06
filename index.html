@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"/>
+  <title>Бойково-Банк</title>
+  <style>
+    body{font-family:Arial;background:#111;color:#0f0;text-align:center;padding:20px}
+    .card{border:1px solid #0f0;border-radius:6px;max-width:380px;margin:10px auto;padding:15px}
+    input,button{padding:6px 12px;margin:4px;font-size:15px}
+    #log{height:120px;overflow:auto;border:1px solid #0f0;text-align:left;padding:6px;font-size:13px;margin-top:10px}
+    #balance{font-size:26px;margin:10px}
+  </style>
+</head>
+<body>
+
+  <h1>🏦 Бойково-Банк</h1>
+
+  <div class="card">
+    <label>Твой Telegram ID: <input id="uid" type="number" placeholder="123456"/></label>
+    <button onclick="login()">Войти</button>
+  </div>
+
+  <div id="dashboard" class="card" style="display:none">
+    <div id="balance">--</div>
+    <button onclick="loadBalance()">🔄 Обновить</button>
+
+    <h3>💸 Перевод</h3>
+    <label>Кому (ID): <input id="toId" type="number"/></label><br>
+    <label>Сумма: <input id="amount" type="number" min="1"/></label><br>
+    <button onclick="transfer()">Отправить</button>
+
+    <h3>📜 История</h3>
+    <div id="log"></div>
+    <button onclick="logout()">Выйти</button>
+  </div>
+
+<script>
+/* ---------- Supabase ---------- */
+const SUPABASE_URL = "https://mvyfmlysjxtzyzryyapo.supabase.co";
+const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12eWZtbHlzanh0enl6cnl5YXBvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzAzOTY5ODUsImV4cCI6MjA4NTk3Mjk4NX0.WdMfVCiaWN3UjzqmFcS8QEm3fmAMjnsB30tdkZdEl8o";
+
+async function supabase(method, table, params = {}, body = null) {
+  const qs = new URLSearchParams(params).toString();
+  const url = `${SUPABASE_URL}/rest/v1/${table}${qs ? "?" + qs : ""}`;
+  const r = await fetch(url, {
+    method,
+    headers: { apikey: SUPABASE_ANON, Authorization: "Bearer " + SUPABASE_ANON, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (!r.ok) throw `Supabase ${r.status} ${await r.text()}`;
+  return r.json();
+}
+
+/* ---------- UI helpers ---------- */
+function log(txt) { document.getElementById("log").prepend(txt + "\n"); }
+let currentUid = null;
+
+async function login() {
+  const uid = Number(document.getElementById("uid").value);
+  if (!uid) { alert("Введи ID"); return; }
+  try {
+    const bal = await getBalance(uid);
+    currentUid = uid;
+    document.getElementById("dashboard").style.display = "block";
+    document.querySelector(".card").style.display = "none";
+    loadBalance();
+    log(`Вошёл. Баланс: ${bal}`);
+  } catch (e) {
+    alert("Ошибка: " + e);
+  }
+}
+
+function logout() {
+  currentUid = null;
+  document.getElementById("dashboard").style.display = "none";
+  document.querySelector(".card").style.display = "block";
+  document.getElementById("log").textContent = "";
+}
+
+async function getBalance(uid) {
+  const rows = await supabase("GET", "users", { user_id: `eq.${uid}`, select: "balance" });
+  return rows.length ? rows[0].balance : 0;
+}
+
+async function loadBalance() {
+  if (!currentUid) return;
+  const b = await getBalance(currentUid);
+  document.getElementById("balance").textContent = `💰 ${b} коинов`;
+}
+
+async function transfer() {
+  const to = Number(document.getElementById("toId").value);
+  const amt = Number(document.getElementById("amount").value);
+  if (!to || amt <= 0) { alert("Заполни поля корректно"); return; }
+
+  try {
+    const meBal = await getBalance(currentUid);
+    if (meBal < amt) { alert("Недостаточно средств"); return; }
+
+    // списываем
+    await patchBalance(currentUid, -amt);
+    // зачисляем
+    await patchBalance(to, amt);
+
+    log(`→ Перевёл ${amt} коинов пользователю ${to}`);
+    loadBalance();
+    document.getElementById("toId").value = "";
+    document.getElementById("amount").value = "";
+  } catch (e) {
+    alert("Ошибка перевода: " + e);
+  }
+}
+
+async function patchBalance(uid, delta) {
+  const rows = await supabase("GET", "users", { user_id: `eq.${uid}`, select: "balance" });
+  const newVal = (rows[0]?.balance ?? 0) + delta;
+  await supabase("PATCH", "users", { user_id: `eq.${uid}` }, { balance: newVal });
+}
+</script>
+</body>
+</html>
